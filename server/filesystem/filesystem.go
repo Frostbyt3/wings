@@ -205,7 +205,17 @@ func (fs *Filesystem) Symlink(oldpath, newpath string) error {
 	if err != nil {
 		return err
 	}
-	return fs.unixFS.Symlinkat(dirfd, oldpath, name)
+	if err := fs.unixFS.Symlinkat(dirfd, oldpath, name); err != nil {
+		// Symlinkat only knows the final path component because the parent is
+		// represented by dirfd. Restore the caller-visible path so extraction
+		// errors identify the actual archive entry that collided.
+		var linkErr *ufs.LinkError
+		if errors.As(err, &linkErr) {
+			return &ufs.LinkError{Op: linkErr.Op, Old: oldpath, New: newpath, Err: linkErr.Err}
+		}
+		return err
+	}
+	return nil
 }
 
 func (fs *Filesystem) chownFile(name string) error {

@@ -107,6 +107,7 @@ func TestArchive_Stream(t *testing.T) {
 			defer gz.Close()
 
 			links := make(map[string]string)
+			linkCount := 0
 			tr := tar.NewReader(gz)
 			for {
 				h, err := tr.Next()
@@ -115,10 +116,12 @@ func TestArchive_Stream(t *testing.T) {
 				}
 				g.Assert(err).IsNil()
 				if h.Typeflag == tar.TypeSymlink {
+					linkCount++
 					links[h.Name] = h.Linkname
 				}
 			}
 
+			g.Assert(linkCount).Equal(2)
 			g.Assert(links).Equal(map[string]string{
 				"prefix-a/dosdevices/c:": "../drive_c",
 				"prefix-b/dosdevices/c:": "../drive_c",
@@ -157,6 +160,16 @@ func TestArchive_Stream(t *testing.T) {
 				g.Assert(err).IsNil()
 				g.Assert(target).Equal(expectedTarget)
 			}
+
+			// Extraction is deliberately not idempotent: an existing symlink must
+			// remain an error rather than being silently overwritten or accepted.
+			// Failed transfer cleanup is responsible for making retries start clean.
+			archive, err = os.Open(archivePath)
+			g.Assert(err).IsNil()
+			defer archive.Close()
+			err = destination.ExtractStreamUnsafe(context.Background(), "/", archive)
+			g.Assert(err).IsNotNil()
+			g.Assert(strings.Contains(err.Error(), ".wine/dosdevices/c:")).IsTrue()
 		})
 	})
 }
