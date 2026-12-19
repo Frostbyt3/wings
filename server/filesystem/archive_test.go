@@ -1,7 +1,10 @@
 package filesystem
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"io"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
@@ -83,6 +86,43 @@ func TestArchive_Stream(t *testing.T) {
 			sort.Strings(files)
 
 			g.Assert(files).Equal(expected)
+		})
+
+		g.It("preserves the relative paths of symlinks with duplicate base names", func() {
+			for _, prefix := range []string{"prefix-a", "prefix-b"} {
+				g.Assert(fs.CreateDirectory("drive_c", prefix)).IsNil()
+				g.Assert(fs.CreateDirectory("dosdevices", prefix)).IsNil()
+				g.Assert(fs.Symlink("../drive_c", filepath.Join(prefix, "dosdevices", "c:"))).IsNil()
+			}
+
+			archivePath := filepath.Join(rfs.root, "archive.tar.gz")
+			g.Assert((&Archive{Filesystem: fs}).Create(context.Background(), archivePath)).IsNil()
+
+			f, err := os.Open(archivePath)
+			g.Assert(err).IsNil()
+			defer f.Close()
+
+			gz, err := gzip.NewReader(f)
+			g.Assert(err).IsNil()
+			defer gz.Close()
+
+			links := make(map[string]string)
+			tr := tar.NewReader(gz)
+			for {
+				h, err := tr.Next()
+				if err == io.EOF {
+					break
+				}
+				g.Assert(err).IsNil()
+				if h.Typeflag == tar.TypeSymlink {
+					links[h.Name] = h.Linkname
+				}
+			}
+
+			g.Assert(links).Equal(map[string]string{
+				"prefix-a/dosdevices/c:": "../drive_c",
+				"prefix-b/dosdevices/c:": "../drive_c",
+			})
 		})
 	})
 }

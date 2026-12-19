@@ -298,10 +298,12 @@ func (a *Archive) addToArchive(dirfd int, name, relative string, entry ufs.DirEn
 		return errors.WrapIff(err, "failed to get tar#FileInfoHeader for '%s'", name)
 	}
 
-	// Fix the header name if the file is not a symlink.
-	if s.Mode()&fs.ModeSymlink == 0 {
-		header.Name = relative
-	}
+	// FileInfoHeader only uses the base name reported by FileInfo. Always replace
+	// it with the path relative to the archive root, including for symlinks. If we
+	// leave symlinks untouched, links with the same base name in different
+	// directories (for example Wine's dosdevices/c:) are all flattened to the
+	// archive root and collide during extraction.
+	header.Name = relative
 
 	// Write the tar FileInfoHeader to the archive.
 	if err := a.w.WriteHeader(header); err != nil {
