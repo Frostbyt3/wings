@@ -604,6 +604,11 @@ func (fs *UnixFS) Symlink(oldpath, newpath string) error {
 	if err != nil {
 		return err
 	}
+	return fs.Symlinkat(dirfd, oldpath, newpath)
+}
+
+// Symlinkat creates newpath as a symbolic link to oldpath relative to dirfd.
+func (fs *UnixFS) Symlinkat(dirfd int, oldpath, newpath string) error {
 	if err := ignoringEINTR(func() error {
 		// We aren't concerned with oldpath here as a symlink can point anywhere
 		// it wants.

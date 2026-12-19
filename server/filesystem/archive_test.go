@@ -124,6 +124,40 @@ func TestArchive_Stream(t *testing.T) {
 				"prefix-b/dosdevices/c:": "../drive_c",
 			})
 		})
+
+		g.It("creates and extracts nested symlinks into an empty filesystem", func() {
+			links := map[string]string{
+				".wine/dosdevices/c:":               "../drive_c",
+				"prefixes/game/.wine/dosdevices/c:": "../drive_c",
+			}
+			for name, target := range links {
+				g.Assert(fs.CreateDirectory("drive_c", filepath.Dir(filepath.Dir(name)))).IsNil()
+				g.Assert(fs.CreateDirectory("dosdevices", filepath.Dir(filepath.Dir(name)))).IsNil()
+				g.Assert(fs.Symlink(target, name)).IsNil()
+			}
+
+			archivePath := filepath.Join(rfs.root, "archive.tar.gz")
+			g.Assert((&Archive{Filesystem: fs}).Create(context.Background(), archivePath)).IsNil()
+
+			destination, destinationRoot := NewFs()
+			defer os.RemoveAll(destinationRoot.root)
+
+			archive, err := os.Open(archivePath)
+			g.Assert(err).IsNil()
+			defer archive.Close()
+			g.Assert(destination.ExtractStreamUnsafe(context.Background(), "/", archive)).IsNil()
+
+			for name, expectedTarget := range links {
+				fullPath := filepath.Join(destination.Path(), name)
+				info, err := os.Lstat(fullPath)
+				g.Assert(err).IsNil()
+				g.Assert(info.Mode()&iofs.ModeSymlink != 0).IsTrue()
+
+				target, err := os.Readlink(fullPath)
+				g.Assert(err).IsNil()
+				g.Assert(target).Equal(expectedTarget)
+			}
+		})
 	})
 }
 

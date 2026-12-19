@@ -197,7 +197,15 @@ func (fs *Filesystem) Rename(oldpath, newpath string) error {
 }
 
 func (fs *Filesystem) Symlink(oldpath, newpath string) error {
-	return fs.unixFS.Symlink(oldpath, newpath)
+	// Archive entries do not include directories, so create any missing parents
+	// before creating the link. TouchPath performs the same containment checks as
+	// SafePath, then returns the already-validated parent directory descriptor.
+	dirfd, name, closeFd, err, _ := fs.unixFS.TouchPath(newpath)
+	defer closeFd()
+	if err != nil {
+		return err
+	}
+	return fs.unixFS.Symlinkat(dirfd, oldpath, name)
 }
 
 func (fs *Filesystem) chownFile(name string) error {
